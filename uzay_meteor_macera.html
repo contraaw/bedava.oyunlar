@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Uzay Kaçışı</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050817;color:#fff;font-family:system-ui,Segoe UI,Arial}
+body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 110%,#17245a 0%,#080d25 48%,#03050e 100%)}
+#wrap{position:relative;width:min(100vw,900px);height:min(100vh,650px);min-height:420px;overflow:hidden;border:1px solid #354078;border-radius:18px;box-shadow:0 0 55px #2439a455;background:#050817}
+canvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;gap:10px;pointer-events:none}
+.pill{background:#101936cc;border:1px solid #5868b5aa;border-radius:12px;padding:8px 13px;font-weight:800;letter-spacing:.4px;box-shadow:0 4px 18px #0005}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(#05081788,#050817cc);padding:20px;text-align:center}
+.panel{max-width:470px;width:100%;padding:28px 24px;border-radius:22px;background:#0c1430eF;border:1px solid #6576d4;box-shadow:0 0 45px #455cff33}
+h1{font-size:clamp(32px,7vw,54px);margin:0 0 8px;line-height:1.05;text-shadow:0 0 22px #64b5ff}
+p{color:#c5d1ff;line-height:1.55;margin:10px 0 20px}
+button{border:0;border-radius:14px;padding:14px 28px;background:linear-gradient(135deg,#44d8ff,#7167ff);color:#061027;font-weight:1000;font-size:18px;cursor:pointer;box-shadow:0 7px 25px #416dff66}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.small{font-size:13px;color:#91a4e8;margin-top:15px}
+#touch{position:absolute;bottom:15px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.touchbtn{pointer-events:auto;width:66px;height:58px;border-radius:16px;background:#24366dcc;border:1px solid #8aa3ff;color:white;font-size:25px;touch-action:none;user-select:none}
+@media (min-width:700px){#touch{opacity:.35}}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="game" width="900" height="650"></canvas>
+<div class="hud">
+ <div class="pill">⭐ PUAN: <span id="score">0</span></div>
+ <div class="pill">❤️ <span id="lives">3</span></div>
+ <div class="pill">🏆 REKOR: <span id="best">0</span></div>
+</div>
+<div id="overlay">
+ <div class="panel">
+  <div style="font-size:46px">🚀 ☄️</div>
+  <h1 id="title">UZAY KAÇIŞI</h1>
+  <p id="message">Meteor yağmurundan kurtul! Meteorün yanından kıl payı kaçarsan +25 bonus kazan. En yüksek puanı yap!</p>
+  <button id="start">OYUNA BAŞLA</button>
+  <div class="small">Hareket: ← → veya A / D &nbsp; • &nbsp; W: Hızlan &nbsp; • &nbsp; SPACE: TURBO (çok daha hızlı)</div>
+ </div>
+</div>
+<div id="touch">
+ <button class="touchbtn" id="left">◀</button><button class="touchbtn" id="right">▶</button>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'), livesEl=document.getElementById('lives'), bestEl=document.getElementById('best');
+const overlay=document.getElementById('overlay'), startBtn=document.getElementById('start');
+let best=Number(localStorage.getItem('uzayKacisiBest')||0);bestEl.textContent=best;
+let ship, rocks, stars, score, lives, running=false, last=0, spawn=0, keys={}, invuln=0;
+function reset(){
+ ship={x:450,y:555,w:48,h:58,speed:7};rocks=[];score=0;lives=3;spawn=0;invuln=0;
+ stars=Array.from({length:100},()=>({x:Math.random()*900,y:Math.random()*650,s:Math.random()*2+0.5,v:Math.random()*1.8+0.4}));
+ updateHud();
+}
+function updateHud(){scoreEl.textContent=Math.floor(score);livesEl.textContent=lives;bestEl.textContent=best}
+function drawShip(){
+ ctx.save();ctx.translate(ship.x,ship.y);
+ ctx.shadowBlur=22;ctx.shadowColor='#55dfff';
+ const turbo=!!keys[" "], boost=!!(keys.w||keys.W);
+ ctx.fillStyle=turbo?'#b8fbff':boost?'#fff19a':'#ff9d45';
+ ctx.beginPath();ctx.moveTo(-10,23);ctx.lineTo(0,48+(turbo?35+Math.random()*28:boost?18+Math.random()*18:Math.random()*9));ctx.lineTo(10,23);ctx.fill();
+ if(turbo||boost){ctx.fillStyle=turbo?'#31cfff':'#ffb52e';ctx.beginPath();ctx.moveTo(-5,20);ctx.lineTo(0,35+(turbo?25:12)+Math.random()*10);ctx.lineTo(5,20);ctx.fill();}
+ ctx.shadowColor='#42dfff';ctx.fillStyle='#d8f7ff';ctx.beginPath();ctx.moveTo(0,-31);ctx.lineTo(25,25);ctx.lineTo(0,17);ctx.lineTo(-25,25);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#5b77ff';ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(10,12);ctx.lineTo(-10,12);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#0b1a44';ctx.beginPath();ctx.ellipse(0,-5,7,11,0,0,Math.PI*2);ctx.fill();
+ ctx.restore();
+}
+function drawRock(r){
+ ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.rot);
+ ctx.shadowBlur=14;ctx.shadowColor='#ff784d';
+ ctx.fillStyle=r.color;ctx.beginPath();
+ for(let i=0;i<9;i++){let a=i*Math.PI*2/9,rad=r.r*(.78+((i*17%5)/20));let x=Math.cos(a)*rad,y=Math.sin(a)*rad;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+ ctx.closePath();ctx.fill();ctx.strokeStyle='#ffb08a';ctx.lineWidth=2;ctx.stroke();
+ ctx.fillStyle='#8e453d';ctx.beginPath();ctx.arc(-r.r*.25,-r.r*.1,r.r*.2,0,7);ctx.arc(r.r*.28,r.r*.25,r.r*.13,0,7);ctx.fill();
+ ctx.restore();
+}
+function background(dt){
+ const turbo=!!keys[" "], boost=!!(keys.w||keys.W);
+ const worldBoost=turbo?5.5:boost?2.6:1;
+ ctx.fillStyle='#050817';ctx.fillRect(0,0,900,650);
+ // Deep-space glow and distant nebulae
+ const neb=ctx.createRadialGradient(450,330,20,450,330,520);
+ neb.addColorStop(0,'#17245a');neb.addColorStop(.55,'#0b1232');neb.addColorStop(1,'#050817');
+ ctx.fillStyle=neb;ctx.fillRect(0,0,900,650);
+ for(const s of stars){
+   s.y+=s.v*dt*.06*worldBoost;
+   if(s.y>650){s.y=0;s.x=Math.random()*900}
+   ctx.globalAlpha=.35+s.s*.25;ctx.strokeStyle='#c9e4ff';ctx.fillStyle='#d9f4ff';
+   if(worldBoost>1.4){
+     ctx.lineWidth=s.s*.8;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x,s.y-Math.max(5,s.v*5*worldBoost));ctx.stroke();
+   }else{ctx.fillRect(s.x,s.y,s.s,s.s)}
+ }
+ ctx.globalAlpha=1;
+ if(turbo||boost){
+   ctx.save();ctx.globalAlpha=turbo?.24:.12;
+   const g=ctx.createLinearGradient(0,0,0,650);g.addColorStop(0,'#49dfff00');g.addColorStop(1,turbo?'#49dfff':'#ffe36b');
+   ctx.fillStyle=g;ctx.fillRect(0,0,900,650);ctx.restore();
+ }
+}
+function endGame(){
+ running=false;let final=Math.floor(score);if(final>best){best=final;localStorage.setItem('uzayKacisiBest',best)}
+ updateHud();document.getElementById('title').textContent='OYUN BİTTİ!';
+ document.getElementById('message').innerHTML=`Puanın: <b>${final}</b><br>${final>=best?'Harika! Yeni rekor!':'Bir kez daha dene, rekorunu kır!'}`;
+ startBtn.textContent='TEKRAR OYNA';overlay.style.display='grid';
+}
+function loop(t){
+ if(!running)return;let dt=Math.min(32,t-last||16);last=t;
+ background(dt);
+ const turbo = !!keys[" "];
+ const boost = !!(keys.w||keys.W);
+ const moveSpeed = ship.speed * (turbo ? 2.8 : boost ? 1.7 : 1);
+ if(keys.ArrowLeft||keys.a||keys.A)ship.x-=moveSpeed*dt/16;
+ if(keys.ArrowRight||keys.d||keys.D)ship.x+=moveSpeed*dt/16;
+ ship.x=Math.max(30,Math.min(870,ship.x));
+ spawn+=dt;if(spawn>Math.max(280,760-score*1.5)){spawn=0;let r=18+Math.random()*24;rocks.push({x:35+Math.random()*830,y:-45,r,v:2.5+Math.random()*2.3+score*.006,rot:Math.random()*6,nearBonus:false,color:['#b46c59','#8d7b91','#a66b55'][Math.floor(Math.random()*3)]})}
+ const worldSpeed = keys[" "] ? 1.9 : (keys.w||keys.W) ? 1.35 : 1;
+ for(let i=rocks.length-1;i>=0;i--){let r=rocks[i];r.y+=r.v*worldSpeed*dt/16;r.rot+=.012*dt/16;drawRock(r);
+ let dx=r.x-ship.x,dy=r.y-ship.y,dist=Math.hypot(dx,dy);
+ if(invuln<=0&&dist<r.r+23){rocks.splice(i,1);lives--;invuln=1000;updateHud();if(lives<=0){endGame();return}continue}
+ // A close dodge earns a style bonus.
+ if(!r.nearBonus && r.y>ship.y-48 && r.y<ship.y+28 && dist<r.r+78 && dist>r.r+25){
+   r.nearBonus=true;score+=25;updateHud();
+   ctx.save();ctx.font='bold 22px system-ui';ctx.textAlign='center';
+   ctx.shadowColor='#7cf7ff';ctx.shadowBlur=18;ctx.fillStyle='#8ff7ff';
+   ctx.fillText('+25 HARİKA KAÇIŞ!',ship.x,ship.y-58);ctx.restore();
+ }
+ if(r.y>700){rocks.splice(i,1);score+=10;updateHud()}
+ }
+ if(invuln>0)invuln-=dt;
+ if(invuln<=0||Math.floor(t/100)%2===0)drawShip();
+ score+=dt*.012;updateHud();
+ requestAnimationFrame(loop);
+}
+startBtn.onclick=()=>{reset();overlay.style.display='none';running=true;last=performance.now();requestAnimationFrame(loop)};
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+function hold(id,key){let b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[key]=false))}
+hold('left','ArrowLeft');hold('right','ArrowRight');
+reset();background(0);drawShip();
+</script>
+</body></html>
